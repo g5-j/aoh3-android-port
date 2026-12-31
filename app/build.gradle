@@ -1,0 +1,81 @@
+plugins {
+    id 'com.android.application'
+}
+
+def defaultGameInstall = rootProject.file('../../AOH3/Age of History 3')
+def gameInstallPath = providers.gradleProperty('aoh3GameDir')
+    .orElse(providers.environmentVariable('AOH3_GAME_DIR'))
+    .getOrElse(defaultGameInstall.absolutePath)
+def gameInstall = file(gameInstallPath)
+def gameJar = new File(gameInstall, 'game.jar')
+
+if (!gameJar.isFile()) {
+    throw new GradleException("Original game JAR not found: ${gameJar}")
+}
+
+def filteredGameJar = layout.buildDirectory.file('generated/game/aoh3-game-android.jar')
+tasks.register('filterDesktopGameJar', Zip) {
+    from(zipTree(gameJar)) {
+        exclude 'com/badlogic/gdx/**'
+        exclude 'org/lwjgl/**'
+        exclude 'org/lwjglx/**'
+        exclude 'linux/**', 'macos/**', 'windows/**'
+        exclude 'gdx*.dll', 'libgdx*.so', 'libgdx*.dylib'
+        exclude 'steamworks4j.dll', 'steamworks4j64.dll', 'steam_api*.dll'
+        exclude 'libsteamworks4j.*', 'libsteam_api.*'
+        exclude 'aoc/kingdoms/lukasz/jakowski/desktop/**'
+        exclude 'META-INF/**'
+    }
+    archiveFileName = filteredGameJar.get().asFile.name
+    destinationDirectory = filteredGameJar.get().asFile.parentFile
+}
+
+android {
+    namespace 'org.aoh3.android'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+
+    defaultConfig {
+        applicationId 'org.aoh3.android'
+        minSdk 23
+        targetSdk 28
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ['src/main/java']
+            assets.srcDirs = [layout.buildDirectory.dir('generated/game-assets')]
+        }
+    }
+
+    packaging {
+        jniLibs.useLegacyPackaging = false
+        resources.excludes += ['META-INF/INDEX.LIST', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA']
+    }
+}
+
+tasks.register('stageGameAssets', Sync) {
+    from(gameInstall) {
+        exclude 'game.jar', 'Launcher.bat', 'steam_appid.txt'
+        exclude '**/*.jar'
+        exclude 'jre/**', '_CommonRedist/**'
+        exclude '**/*.dll', '**/*.exe', '**/*.so', '**/*.dylib'
+        exclude '**/*.bat', '**/*.sh'
+    }
+    into layout.buildDirectory.dir('generated/game-assets')
+}
+
+tasks.named('preBuild').configure {
+    dependsOn tasks.named('stageGameAssets')
+}
+
+dependencies {
+    implementation 'com.badlogicgames.gdx:gdx-backend-android:1.10.0'
+    implementation 'com.badlogicgames.gdx:gdx-platform:1.10.0:natives-arm64-v8a'
+    implementation 'com.badlogicgames.gdx:gdx-freetype:1.10.0'
+    implementation 'com.badlogicgames.gdx:gdx-freetype-platform:1.10.0:natives-arm64-v8a'
+    implementation files(filteredGameJar).builtBy(tasks.named('filterDesktopGameJar'))
+}
