@@ -58,19 +58,21 @@ android {
     }
 }
 
-tasks.register('stageGameAssets', Sync) {
+def packagedGameData = layout.buildDirectory.file('generated/game-assets/aoh3-game-data.zip')
+tasks.register('packageGameAssets', Zip) {
     from(gameInstall) {
-        exclude 'game.jar', 'Launcher.bat', 'steam_appid.txt'
-        exclude '**/*.jar'
+        // The game's classes are included from filteredGameJar. Everything else
+        // from the install remains available to internal file lookups.
+        exclude 'game.jar'
         exclude 'jre/**', '_CommonRedist/**'
-        exclude '**/*.dll', '**/*.exe', '**/*.so', '**/*.dylib'
-        exclude '**/*.bat', '**/*.sh'
     }
-    into layout.buildDirectory.dir('generated/game-assets')
+    archiveFileName = packagedGameData.get().asFile.name
+    destinationDirectory = packagedGameData.get().asFile.parentFile
+    zip64 = true
 }
 
 tasks.named('preBuild').configure {
-    dependsOn tasks.named('stageGameAssets')
+    dependsOn tasks.named('packageGameAssets')
 }
 
 dependencies {
