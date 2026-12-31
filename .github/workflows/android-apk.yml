@@ -1,0 +1,98 @@
+name: Build Age of History 3 Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    env:
+      AOH3_GAME_DIR: ${{ runner.temp }}/aoh3-game
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout Android project
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept licenses and install pinned Android SDK packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Download private game input
+        run: |
+          mkdir -p "$RUNNER_TEMP/aoh3-game-bundle" "$AOH3_GAME_DIR"
+          gh release download game-input-v1 \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern 'aoh3-game-input.tar.gz' \
+            --pattern 'aoh3-game-input.tar.gz.sha256' \
+            --dir "$RUNNER_TEMP/aoh3-game-bundle"
+          cd "$RUNNER_TEMP/aoh3-game-bundle"
+          sha256sum --check aoh3-game-input.tar.gz.sha256
+          tar -xzf aoh3-game-input.tar.gz -C "$AOH3_GAME_DIR"
+          test -s "$AOH3_GAME_DIR/game.jar"
+          test -d "$AOH3_GAME_DIR/game"
+          test -d "$AOH3_GAME_DIR/gfx"
+          test -d "$AOH3_GAME_DIR/map"
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p build-logs
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee build-logs/assembleDebug.log
+
+      - name: Inspect APK contents
+        run: |
+          python3 - <<'PY'
+          import glob, sys, zipfile
+          apks = glob.glob('app/build/outputs/apk/debug/*.apk')
+          if len(apks) != 1:
+              sys.exit(f'Expected one debug APK, found {apks}')
+          apk = apks[0]
+          with zipfile.ZipFile(apk) as z:
+              names = z.namelist()
+              required = [
+                  'assets/game/Ages.json',
+                  'assets/map/Maps.json',
+                  'lib/arm64-v8a/libgdx.so',
+                  'lib/arm64-v8a/libgdx-freetype.so',
+              ]
+              missing = [name for name in required if name not in names]
+              if missing:
+                  sys.exit(f'Missing required APK entries: {missing}')
+              forbidden = [name for name in names if 'lwjgl' in name.lower() or name.startswith(('lib/x86/', 'lib/x86_64/'))]
+              if forbidden:
+                  sys.exit(f'Desktop or non-ARM64 libraries packaged: {forbidden[:20]}')
+              dex = b''.join(z.read(name) for name in names if name.startswith('classes') and name.endswith('.dex'))
+              if b'Laoc/kingdoms/lukasz/jakowski/AA_Game;' not in dex:
+                  sys.exit('Original AA_Game class is missing from dex')
+              print(f'APK: {apk} ({sum(i.file_size for i in z.infolist())} uncompressed bytes)')
+              print(f'ARM64 natives: {[name for name in names if name.startswith("lib/arm64-v8a/")]}')
+              print('Original game class, expected data, and ARM64 native libraries verified')
+          PY
+          sha256sum app/build/outputs/apk/debug/app-debug.apk > build-logs/apk.sha256
+
+      - name: Upload APK and build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aoh3-android-debug
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            build-logs/assembleDebug.log
+            build-logs/apk.sha256
+          if-no-files-found: warn
+          retention-days: 30
