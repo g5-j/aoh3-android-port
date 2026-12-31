@@ -24,6 +24,7 @@ tasks.register('filterDesktopGameJar', Zip) {
         exclude 'steamworks4j.dll', 'steamworks4j64.dll', 'steam_api*.dll'
         exclude 'libsteamworks4j.*', 'libsteam_api.*'
         exclude 'aoc/kingdoms/lukasz/jakowski/desktop/**'
+        exclude 'com/badlogic/gdx.gwt.xml'
         exclude 'META-INF/**'
     }
     archiveFileName = filteredGameJar.get().asFile.name
