@@ -67,8 +67,7 @@ jobs:
           with zipfile.ZipFile(apk) as z:
               names = z.namelist()
               required = [
-                  'assets/game/Ages.json',
-                  'assets/map/Maps.json',
+                  'assets/aoh3-game-data.zip',
                   'lib/arm64-v8a/libgdx.so',
                   'lib/arm64-v8a/libgdx-freetype.so',
               ]
@@ -81,6 +80,14 @@ jobs:
               dex = b''.join(z.read(name) for name in names if name.startswith('classes') and name.endswith('.dex'))
               if b'Laoc/kingdoms/lukasz/jakowski/AA_Game;' not in dex:
                   sys.exit('Original AA_Game class is missing from dex')
+              with zipfile.ZipFile(z.open('assets/aoh3-game-data.zip')) as game:
+                  game_names = game.namelist()
+                  for item in ('game/Ages.json', 'map/Maps.json', 'gfx'):
+                      if not any(name == item or name.startswith(item + '/') for name in game_names):
+                          sys.exit(f'Original game data is missing {item}')
+                  if len(game_names) < 65000:
+                      sys.exit(f'Expected the complete game data tree, found only {len(game_names)} entries')
+                  print(f'Nested original game data archive: {len(game_names)} entries')
               print(f'APK: {apk} ({sum(i.file_size for i in z.infolist())} uncompressed bytes)')
               print(f'ARM64 natives: {[name for name in names if name.startswith("lib/arm64-v8a/")]}')
               print('Original game class, expected data, and ARM64 native libraries verified')
