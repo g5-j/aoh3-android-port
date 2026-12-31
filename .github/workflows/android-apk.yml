@@ -11,7 +11,6 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
-      AOH3_GAME_DIR: ${{ runner.temp }}/aoh3-game
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout Android project
@@ -33,7 +32,8 @@ jobs:
 
       - name: Download private game input
         run: |
-          mkdir -p "$RUNNER_TEMP/aoh3-game-bundle" "$AOH3_GAME_DIR"
+          GAME_DIR="$RUNNER_TEMP/aoh3-game"
+          mkdir -p "$RUNNER_TEMP/aoh3-game-bundle" "$GAME_DIR"
           gh release download game-input-v1 \
             --repo "$GITHUB_REPOSITORY" \
             --pattern 'aoh3-game-input.tar.gz' \
@@ -41,18 +41,18 @@ jobs:
             --dir "$RUNNER_TEMP/aoh3-game-bundle"
           cd "$RUNNER_TEMP/aoh3-game-bundle"
           sha256sum --check aoh3-game-input.tar.gz.sha256
-          tar -xzf aoh3-game-input.tar.gz -C "$AOH3_GAME_DIR"
-          test -s "$AOH3_GAME_DIR/game.jar"
-          test -d "$AOH3_GAME_DIR/game"
-          test -d "$AOH3_GAME_DIR/gfx"
-          test -d "$AOH3_GAME_DIR/map"
+          tar -xzf aoh3-game-input.tar.gz -C "$GAME_DIR"
+          test -s "$GAME_DIR/game.jar"
+          test -d "$GAME_DIR/game"
+          test -d "$GAME_DIR/gfx"
+          test -d "$GAME_DIR/map"
 
       - name: Build debug APK
         shell: bash
         run: |
           set -o pipefail
           mkdir -p build-logs
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug 2>&1 | tee build-logs/assembleDebug.log
+          ./gradlew --no-daemon --stacktrace -Paoh3GameDir="$RUNNER_TEMP/aoh3-game" :app:assembleDebug 2>&1 | tee build-logs/assembleDebug.log
 
       - name: Inspect APK contents
         run: |
