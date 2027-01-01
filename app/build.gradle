@@ -17,6 +17,11 @@ configurations {
     gdxNatives
 }
 
+configurations.configureEach {
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+}
+
 def filteredGameJar = layout.buildDirectory.file('generated/game/aoh3-game-android.jar')
 def androidJniLibs = layout.buildDirectory.dir('generated/jniLibs')
 def internalGameAssets = layout.buildDirectory.dir('generated/internal/assets')
