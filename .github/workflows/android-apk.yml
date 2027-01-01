@@ -99,11 +99,11 @@ jobs:
                   print(f'{mode}: OK, {os.path.getsize(apk)} bytes, bundled_data={game_archive}')
                   print(f'{mode}: ARM64 libraries verified')
                   import subprocess
-                  badging = subprocess.check_output(['$ANDROID_HOME/build-tools/35.0.0/aapt', 'dump', 'badging', apk], text=True)
+                  badging = subprocess.check_output([os.path.join(os.environ['ANDROID_HOME'], 'build-tools/35.0.0/aapt'), 'dump', 'badging', apk], text=True)
                   expected_package = f"org.aoh3.android.{mode}"
                   if f"package: name='{expected_package}'" not in badging:
                       sys.exit(f'{mode}: unexpected application ID')
-                  manifest = subprocess.check_output(['$ANDROID_HOME/build-tools/35.0.0/aapt', 'dump', 'xmltree', apk, 'AndroidManifest.xml'], text=True)
+                  manifest = subprocess.check_output([os.path.join(os.environ['ANDROID_HOME'], 'build-tools/35.0.0/aapt'), 'dump', 'xmltree', apk, 'AndroidManifest.xml'], text=True)
                   for activity in ('org.aoh3.android.LauncherActivity', 'org.aoh3.android.GameActivity'):
                       if activity not in manifest:
                           sys.exit(f'{mode}: manifest activity missing: {activity}')
