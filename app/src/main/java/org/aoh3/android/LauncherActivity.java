@@ -1,5 +1,6 @@
 package org.aoh3.android;
 
+import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -10,12 +11,6 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import com.badlogic.gdx.Files.FileType;
-import com.badlogic.gdx.backends.android.AndroidFiles;
-import com.badlogic.gdx.backends.android.AndroidApplication;
-import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
-import com.badlogic.gdx.backends.android.DefaultAndroidFiles;
-import com.badlogic.gdx.files.FileHandle;
 import aoc.kingdoms.lukasz.jakowski.AA_Game;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
@@ -31,7 +26,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.Locale;
 
-public final class LauncherActivity extends AndroidApplication {
+public final class LauncherActivity extends Activity {
     private static final int PICK_GAME_ARCHIVE = 73;
     private File gameDataRoot;
     private TextView status;
@@ -51,23 +46,6 @@ public final class LauncherActivity extends AndroidApplication {
             }
         } else {
             showExternalDataScreen();
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        // AndroidApplication 1.10.0 assumes its LibGDX input has already
-        // been created. The external flavor displays a launcher first.
-        if (input != null) {
-            super.onResume();
-        }
-    }
-
-    @Override
-    protected void onPause() {
-        // The launcher/import screen exists before initialize() creates input.
-        if (input != null) {
-            super.onPause();
         }
     }
 
@@ -308,49 +286,8 @@ public final class LauncherActivity extends AndroidApplication {
     }
 
     private void startGame() {
-        AndroidApplicationConfiguration config = new AndroidApplicationConfiguration();
-        config.useAccelerometer = false;
-        config.useCompass = false;
-        config.useImmersiveMode = true;
-        config.numSamples = 0;
-        initialize(new AA_Game(), config);
+        Intent intent = new Intent(this, GameActivity.class);
+        startActivity(intent);
     }
 
-    @Override
-    protected AndroidFiles createFiles() {
-        return new DefaultAndroidFiles(getAssets(), this, true) {
-            @Override
-            public FileHandle internal(String path) {
-                File extracted = extractedFile(path);
-                return extracted != null ? new ExtractedFileHandle(extracted) : super.internal(path);
-            }
-
-            @Override
-            public FileHandle getFileHandle(String path, FileType type) {
-                if (type == FileType.Internal) {
-                    File extracted = extractedFile(path);
-                    if (extracted != null) return new ExtractedFileHandle(extracted);
-                }
-                return super.getFileHandle(path, type);
-            }
-        };
-    }
-
-    private File extractedFile(String path) {
-        if (gameDataRoot == null) return null;
-        try {
-            File root = gameDataRoot.getCanonicalFile();
-            File file = new File(root, path).getCanonicalFile();
-            if (!file.getPath().startsWith(root.getPath() + File.separator) && !file.equals(root)) return null;
-            return file.exists() ? file : null;
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static final class ExtractedFileHandle extends FileHandle {
-        ExtractedFileHandle(File file) {
-            super(file, FileType.Internal);
-        }
-    }
 }
