@@ -19,6 +19,7 @@ configurations {
 
 def filteredGameJar = layout.buildDirectory.file('generated/game/aoh3-game-android.jar')
 def androidJniLibs = layout.buildDirectory.dir('generated/jniLibs')
+def internalGameAssets = layout.buildDirectory.dir('generated/internal/assets')
 
 tasks.register('filterDesktopGameJar', Zip) {
     from(zipTree(gameJar)) {
@@ -46,9 +47,29 @@ android {
         applicationId 'org.aoh3.android'
         minSdk 23
         targetSdk 28
-        versionCode 2
-        versionName '1.1-external-data'
+        versionCode 3
+        versionName '1.2'
         ndk { abiFilters 'arm64-v8a' }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions += 'gameData'
+    productFlavors {
+        internal {
+            dimension 'gameData'
+            applicationIdSuffix '.internal'
+            versionNameSuffix '-internal'
+            buildConfigField 'String', 'GAME_DATA_MODE', '"internal"'
+        }
+        external {
+            dimension 'gameData'
+            applicationIdSuffix '.external'
+            versionNameSuffix '-external'
+            buildConfigField 'String', 'GAME_DATA_MODE', '"external"'
+        }
     }
 
     sourceSets {
@@ -56,12 +77,26 @@ android {
             java.srcDirs = ['src/main/java']
             jniLibs.srcDirs = [androidJniLibs]
         }
+        internal {
+            assets.srcDir(internalGameAssets)
+        }
     }
 
     packaging {
         jniLibs.useLegacyPackaging = false
         resources.excludes += ['META-INF/INDEX.LIST', 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA']
     }
+}
+
+def packagedGameData = internalGameAssets.map { it.file('aoh3-game-data.zip') }
+tasks.register('packageGameAssets', Zip) {
+    from(gameInstall) {
+        exclude 'game.jar'
+        exclude 'jre/**', 'JRE/**', '_CommonRedist/**', '_commonredist/**'
+    }
+    archiveFileName = 'aoh3-game-data.zip'
+    destinationDirectory = internalGameAssets
+    zip64 = true
 }
 
 tasks.register('extractAndroidNatives', Sync) {
@@ -86,8 +121,13 @@ tasks.register('extractAndroidNatives', Sync) {
     }
 }
 
-tasks.named('preBuild').configure {
-    dependsOn tasks.named('extractAndroidNatives')
+tasks.configureEach { task ->
+    if (task.name.startsWith('mergeInternal') && task.name.endsWith('Assets')) {
+        task.dependsOn tasks.named('packageGameAssets')
+    }
+    if (task.name.startsWith('pre') && task.name.endsWith('Build')) {
+        task.dependsOn tasks.named('extractAndroidNatives')
+    }
 }
 
 dependencies {
