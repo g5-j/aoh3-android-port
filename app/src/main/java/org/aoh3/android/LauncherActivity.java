@@ -72,6 +72,10 @@ public final class LauncherActivity extends ComponentActivity {
         }
 
         try {
+            String[] graphicsEntries = graphics.list();
+            if (graphicsEntries == null || graphicsEntries.length == 0) return false;
+            if (marker.length() == 0) return true;
+            if (marker.length() != COMPLETE_MARKER.length()) return false;
             byte[] markerBytes = new byte[COMPLETE_MARKER.length()];
             try (InputStream input = new BufferedInputStream(new java.io.FileInputStream(marker))) {
                 int offset = 0;
@@ -81,10 +85,7 @@ public final class LauncherActivity extends ComponentActivity {
                     offset += count;
                 }
                 if (input.read() != -1) return false;
-                String[] graphicsEntries = graphics.list();
-                return COMPLETE_MARKER.equals(new String(markerBytes, StandardCharsets.UTF_8))
-                    && graphicsEntries != null
-                    && graphicsEntries.length > 0;
+                return COMPLETE_MARKER.equals(new String(markerBytes, StandardCharsets.UTF_8));
             }
         } catch (IOException ignored) {
             return false;
