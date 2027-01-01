@@ -52,7 +52,12 @@ public final class GameActivity extends AndroidApplication {
             return false;
         }
 
-        try (InputStream input = new BufferedInputStream(new FileInputStream(marker))) {
+        try {
+            String[] graphicsEntries = graphics.list();
+            if (graphicsEntries == null || graphicsEntries.length == 0) return false;
+            if (marker.length() == 0) return true;
+            if (marker.length() != COMPLETE_MARKER.length()) return false;
+            try (InputStream input = new BufferedInputStream(new FileInputStream(marker))) {
             byte[] markerBytes = new byte[COMPLETE_MARKER.length()];
             int offset = 0;
             while (offset < markerBytes.length) {
@@ -61,10 +66,8 @@ public final class GameActivity extends AndroidApplication {
                 offset += count;
             }
             if (input.read() != -1) return false;
-            String[] graphicsEntries = graphics.list();
-            return COMPLETE_MARKER.equals(new String(markerBytes, StandardCharsets.UTF_8))
-                && graphicsEntries != null
-                && graphicsEntries.length > 0;
+            return COMPLETE_MARKER.equals(new String(markerBytes, StandardCharsets.UTF_8));
+            }
         } catch (IOException ignored) {
             return false;
         }
