@@ -130,6 +130,9 @@ tasks.configureEach { task ->
     if (task.name.startsWith('mergeInternal') && task.name.endsWith('Assets')) {
         task.dependsOn tasks.named('packageGameAssets')
     }
+    if (task.name.startsWith('generateInternal') && task.name.endsWith('LintReportModel')) {
+        task.dependsOn tasks.named('packageGameAssets')
+    }
     if (task.name.startsWith('pre') && task.name.endsWith('Build')) {
         task.dependsOn tasks.named('extractAndroidNatives')
     }
