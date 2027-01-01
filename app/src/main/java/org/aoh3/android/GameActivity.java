@@ -57,16 +57,17 @@ public final class GameActivity extends AndroidApplication {
             if (graphicsEntries == null || graphicsEntries.length == 0) return false;
             if (marker.length() == 0) return true;
             if (marker.length() != COMPLETE_MARKER.length()) return false;
+
             try (InputStream input = new BufferedInputStream(new FileInputStream(marker))) {
-            byte[] markerBytes = new byte[COMPLETE_MARKER.length()];
-            int offset = 0;
-            while (offset < markerBytes.length) {
-                int count = input.read(markerBytes, offset, markerBytes.length - offset);
-                if (count < 0) return false;
-                offset += count;
-            }
-            if (input.read() != -1) return false;
-            return COMPLETE_MARKER.equals(new String(markerBytes, StandardCharsets.UTF_8));
+                byte[] markerBytes = new byte[COMPLETE_MARKER.length()];
+                int offset = 0;
+                while (offset < markerBytes.length) {
+                    int count = input.read(markerBytes, offset, markerBytes.length - offset);
+                    if (count < 0) return false;
+                    offset += count;
+                }
+                if (input.read() != -1) return false;
+                return COMPLETE_MARKER.equals(new String(markerBytes, StandardCharsets.UTF_8));
             }
         } catch (IOException ignored) {
             return false;
@@ -79,14 +80,16 @@ public final class GameActivity extends AndroidApplication {
             @Override
             public FileHandle internal(String path) {
                 File extracted = extractedFile(path);
-                return extracted != null ? new ExtractedFileHandle(extracted) : super.internal(path);
+                return extracted != null
+                        ? absolute(extracted.getAbsolutePath())
+                        : super.internal(path);
             }
 
             @Override
             public FileHandle getFileHandle(String path, FileType type) {
                 if (type == FileType.Internal) {
                     File extracted = extractedFile(path);
-                    if (extracted != null) return new ExtractedFileHandle(extracted);
+                    if (extracted != null) return absolute(extracted.getAbsolutePath());
                 }
                 return super.getFileHandle(path, type);
             }
@@ -98,16 +101,12 @@ public final class GameActivity extends AndroidApplication {
         try {
             File root = gameDataRoot.getCanonicalFile();
             File file = new File(root, path).getCanonicalFile();
-            if (!file.getPath().startsWith(root.getPath() + File.separator) && !file.equals(root)) return null;
+            if (!file.getPath().startsWith(root.getPath() + File.separator) && !file.equals(root)) {
+                return null;
+            }
             return file.exists() ? file : null;
         } catch (Exception ignored) {
             return null;
-        }
-    }
-
-    private static final class ExtractedFileHandle extends FileHandle {
-        ExtractedFileHandle(File file) {
-            super(file, FileType.Internal);
         }
     }
 }
