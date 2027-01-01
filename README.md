@@ -8,6 +8,7 @@ GitHub Actions builds two separate APKs from the same source:
 
 - **Internal**: includes the original game data inside the APK. On first launch, the app extracts it into private app storage.
 - **External**: contains only the Android app. On first launch, select the original \`aoh3-game-input.tar.gz\` archive from the \`game-input-v1\` GitHub Release. The app validates and imports it into private app storage.
+  - The import screen offers both the Android system document picker (`ACTION_OPEN_DOCUMENT`, unrestricted `*/*`) and an app chooser (`ACTION_GET_CONTENT`, unrestricted `*/*`) so installed file managers can provide the selection UI. The importer reads the returned URI through `ContentResolver`; the archive format remains `.tar.gz`.
 
 The APKs have separate application IDs (\`org.aoh3.android.internal\` and \`org.aoh3.android.external\`) and can be installed side by side. The External APK does not contain the game data archive.
 
