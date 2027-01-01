@@ -9,11 +9,17 @@ import com.badlogic.gdx.backends.android.AndroidFiles;
 import com.badlogic.gdx.backends.android.DefaultAndroidFiles;
 import com.badlogic.gdx.files.FileHandle;
 
+import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 
 import aoc.kingdoms.lukasz.jakowski.AA_Game;
 
 public final class GameActivity extends AndroidApplication {
+    private static final String COMPLETE_MARKER = "AOH3_ANDROID_DATA_V2";
     private File gameDataRoot;
 
     @Override
@@ -21,9 +27,7 @@ public final class GameActivity extends AndroidApplication {
         super.onCreate(state);
         gameDataRoot = new File(getFilesDir(), "aoh3-game-data");
 
-        if (!new File(gameDataRoot, ".complete").isFile()
-                || !new File(gameDataRoot, "game/Ages.json").isFile()
-                || !new File(gameDataRoot, "map/Maps.json").isFile()) {
+        if (!hasCompleteGameData()) {
             finish();
             return;
         }
@@ -34,6 +38,36 @@ public final class GameActivity extends AndroidApplication {
         config.useImmersiveMode = true;
         config.numSamples = 0;
         initialize(new AA_Game(), config);
+    }
+
+    private boolean hasCompleteGameData() {
+        File marker = new File(gameDataRoot, ".complete");
+        File ages = new File(gameDataRoot, "game/Ages.json");
+        File maps = new File(gameDataRoot, "map/Maps.json");
+        File graphics = new File(gameDataRoot, "gfx");
+
+        if (!marker.isFile() || !ages.isFile() || ages.length() == 0
+                || !maps.isFile() || maps.length() == 0
+                || !graphics.isDirectory()) {
+            return false;
+        }
+
+        try (InputStream input = new BufferedInputStream(new FileInputStream(marker))) {
+            byte[] markerBytes = new byte[COMPLETE_MARKER.length()];
+            int offset = 0;
+            while (offset < markerBytes.length) {
+                int count = input.read(markerBytes, offset, markerBytes.length - offset);
+                if (count < 0) return false;
+                offset += count;
+            }
+            if (input.read() != -1) return false;
+            String[] graphicsEntries = graphics.list();
+            return COMPLETE_MARKER.equals(new String(markerBytes, StandardCharsets.UTF_8))
+                && graphicsEntries != null
+                && graphicsEntries.length > 0;
+        } catch (IOException ignored) {
+            return false;
+        }
     }
 
     @Override
