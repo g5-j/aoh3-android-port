@@ -253,10 +253,10 @@ public final class LauncherActivity extends ComponentActivity {
     private File prepareStagingDirectory() throws IOException {
         File staging = new File(getFilesDir(), "aoh3-game-data.importing");
         if (!deleteTree(staging)) throw new IOException("Cannot clear the previous temporary import.");
+        ensureMinimumFreeSpace(getFilesDir());
         if (!staging.mkdirs() && !staging.isDirectory()) {
             throw new IOException("Cannot create temporary game-data directory.");
         }
-        ensureMinimumFreeSpace(staging);
         return staging;
     }
 
