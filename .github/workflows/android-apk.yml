@@ -52,7 +52,7 @@ jobs:
           test -d "$GAME_DIR/gfx"
           test -d "$GAME_DIR/map"
 
-      - name: Build debug APK
+      - name: Build external-data debug APK
         shell: bash
         run: |
           set -o pipefail
@@ -62,7 +62,7 @@ jobs:
       - name: Inspect APK contents
         run: |
           python3 - <<'PY'
-          import glob, sys, zipfile
+          import glob, os, sys, zipfile
           apks = glob.glob('app/build/outputs/apk/debug/*.apk')
           if len(apks) != 1:
               sys.exit(f'Expected one debug APK, found {apks}')
@@ -70,38 +70,33 @@ jobs:
           with zipfile.ZipFile(apk) as z:
               names = z.namelist()
               required = [
-                  'assets/aoh3-game-data.zip',
                   'lib/arm64-v8a/libgdx.so',
                   'lib/arm64-v8a/libgdx-freetype.so',
               ]
               missing = [name for name in required if name not in names]
               if missing:
                   sys.exit(f'Missing required APK entries: {missing}')
+              if any(name == 'assets/aoh3-game-data.zip' for name in names):
+                  sys.exit('External-data APK unexpectedly contains bundled game data')
               forbidden = [name for name in names if 'lwjgl' in name.lower() or name.startswith(('lib/x86/', 'lib/x86_64/'))]
               if forbidden:
                   sys.exit(f'Desktop or non-ARM64 libraries packaged: {forbidden[:20]}')
               dex = b''.join(z.read(name) for name in names if name.startswith('classes') and name.endswith('.dex'))
               if b'Laoc/kingdoms/lukasz/jakowski/AA_Game;' not in dex:
                   sys.exit('Original AA_Game class is missing from dex')
-              with zipfile.ZipFile(z.open('assets/aoh3-game-data.zip')) as game:
-                  game_names = game.namelist()
-                  for item in ('game/Ages.json', 'map/Maps.json', 'gfx'):
-                      if not any(name == item or name.startswith(item + '/') for name in game_names):
-                          sys.exit(f'Original game data is missing {item}')
-                  if len(game_names) < 65000:
-                      sys.exit(f'Expected the complete game data tree, found only {len(game_names)} entries')
-                  print(f'Nested original game data archive: {len(game_names)} entries')
-              print(f'APK: {apk} ({sum(i.file_size for i in z.infolist())} uncompressed bytes)')
+              if b'org/apache/commons/compress/archivers/tar/TarArchiveInputStream' not in dex:
+                  sys.exit('TAR.GZ import support is missing from dex')
+              print(f'APK: {apk} ({os.path.getsize(apk)} bytes)')
               print(f'ARM64 natives: {[name for name in names if name.startswith("lib/arm64-v8a/")]}')
-              print('Original game class, expected data, and ARM64 native libraries verified')
+              print('External game-data mode, TAR.GZ import support, original game class, and ARM64 native libraries verified')
           PY
           sha256sum app/build/outputs/apk/debug/app-debug.apk > build-logs/apk.sha256
 
-      - name: Upload APK and build logs
+      - name: Upload external-data APK and build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aoh3-android-debug
+          name: aoh3-android-external-data-debug
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             build-logs/assembleDebug.log
