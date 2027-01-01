@@ -40,11 +40,7 @@ public final class LauncherActivity extends AndroidApplication {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         gameDataRoot = new File(getFilesDir(), "aoh3-game-data");
-        if (hasCompleteGameData()) {
-            startGame();
-        } else {
-            showImportScreen();
-        }
+        showImportScreen();
     }
 
     private boolean hasCompleteGameData() {
@@ -64,13 +60,20 @@ public final class LauncherActivity extends AndroidApplication {
         title.setGravity(Gravity.CENTER);
 
         status = new TextView(this);
-        status.setText("Select the game files archive (.tar.gz) downloaded from GitHub Releases.");
+        status.setText(hasCompleteGameData()
+            ? "Game files are already installed. Start the game or choose another archive."
+            : "Select the game files archive (.tar.gz) downloaded from GitHub Releases.");
         status.setTextSize(15);
         status.setGravity(Gravity.CENTER);
         status.setPadding(0, 24, 0, 24);
 
+        Button startButton = new Button(this);
+        startButton.setText("Start game");
+        startButton.setEnabled(hasCompleteGameData());
+        startButton.setOnClickListener(view -> startGame());
+
         chooseButton = new Button(this);
-        chooseButton.setText("Choose game files");
+        chooseButton.setText(hasCompleteGameData() ? "Replace game files" : "Choose game files");
         chooseButton.setOnClickListener(view -> openArchivePicker());
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -82,7 +85,10 @@ public final class LauncherActivity extends AndroidApplication {
         layout.addView(progress, new LinearLayout.LayoutParams(-1, 12));
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1, -2);
         buttonParams.topMargin = 20;
-        layout.addView(chooseButton, buttonParams);
+        layout.addView(startButton, buttonParams);
+        LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, -2);
+        chooseParams.topMargin = 12;
+        layout.addView(chooseButton, chooseParams);
         setContentView(layout);
     }
 
