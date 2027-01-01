@@ -106,14 +106,30 @@ jobs:
           sha256sum app/build/outputs/apk/internal/debug/app-internal-debug.apk > build-logs/internal-apk.sha256
           sha256sum app/build/outputs/apk/external/debug/app-external-debug.apk > build-logs/external-apk.sha256
 
-      - name: Upload both APKs and build logs
+      - name: Upload Internal APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aoh3-android-internal
+          path: app/build/outputs/apk/internal/debug/app-internal-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload External APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aoh3-android-external
+          path: app/build/outputs/apk/external/debug/app-external-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build logs and checksums
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aoh3-android-both-apks
+          name: aoh3-android-build-logs
           path: |
-            app/build/outputs/apk/internal/debug/app-internal-debug.apk
-            app/build/outputs/apk/external/debug/app-external-debug.apk
             build-logs/assemble-both.log
             build-logs/internal-apk.sha256
             build-logs/external-apk.sha256
