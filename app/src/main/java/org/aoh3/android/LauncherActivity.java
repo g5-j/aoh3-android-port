@@ -129,7 +129,18 @@ public final class LauncherActivity extends ComponentActivity {
 
         chooseButton = new Button(this);
         chooseButton.setText(hasCompleteGameData() ? "Replace game files" : "Choose game files");
-        chooseButton.setOnClickListener(view -> archivePicker.launch(new String[]{"*/*"}));
+        chooseButton.setOnClickListener(view -> archivePicker.launch(new String[]{
+            "application/gzip",
+            "application/x-gzip",
+            "application/x-compressed-tar",
+            "application/x-tar",
+            "application/x-gtar",
+            "application/x-tgz",
+            "application/x-gtar-compressed",
+            "application/zip",
+            "application/x-zip-compressed",
+            "application/octet-stream"
+        }));
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
