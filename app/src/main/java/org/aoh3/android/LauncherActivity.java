@@ -29,7 +29,6 @@ import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.util.Enumeration;
 import java.util.Locale;
 
 public final class LauncherActivity extends AndroidApplication {
@@ -52,6 +51,23 @@ public final class LauncherActivity extends AndroidApplication {
             }
         } else {
             showExternalDataScreen();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        // AndroidApplication 1.10.0 assumes its LibGDX input has already
+        // been created. The external flavor displays a launcher first.
+        if (input != null) {
+            super.onResume();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        // The launcher/import screen exists before initialize() creates input.
+        if (input != null) {
+            super.onPause();
         }
     }
 
@@ -108,8 +124,8 @@ public final class LauncherActivity extends AndroidApplication {
     private void importBundledGameData() {
         setContentView(createProgressView("Extracting built-in game files. Keep the app open…"));
         Thread importer = new Thread(() -> {
-            try (InputStream input = getAssets().open("aoh3-game-data.zip")) {
-                extractZip(input);
+            try (InputStream inputStream = getAssets().open("aoh3-game-data.zip")) {
+                extractZip(inputStream);
                 runOnUiThread(this::startGame);
             } catch (Exception error) {
                 runOnUiThread(() -> showFatalImportError(error));
