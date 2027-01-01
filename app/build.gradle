@@ -13,7 +13,12 @@ if (!gameJar.isFile()) {
     throw new GradleException("Original game JAR not found: ${gameJar}")
 }
 
+configurations {
+    gdxNatives
+}
+
 def filteredGameJar = layout.buildDirectory.file('generated/game/aoh3-game-android.jar')
+def androidJniLibs = layout.buildDirectory.dir('generated/jniLibs')
 tasks.register('filterDesktopGameJar', Zip) {
     from(zipTree(gameJar)) {
         exclude 'com/badlogic/gdx/**'
@@ -49,6 +54,7 @@ android {
         main {
             java.srcDirs = ['src/main/java']
             assets.srcDirs = [layout.buildDirectory.dir('generated/game-assets')]
+            jniLibs.srcDirs = [androidJniLibs]
         }
     }
 
@@ -71,14 +77,37 @@ tasks.register('packageGameAssets', Zip) {
     zip64 = true
 }
 
+tasks.register('extractAndroidNatives', Sync) {
+    from({
+        configurations.gdxNatives.collect { archive -> zipTree(archive) }
+    }) {
+        include '*.so'
+        include '**/*.so'
+        eachFile { details ->
+            details.path = "arm64-v8a/${details.name}"
+        }
+        includeEmptyDirs = false
+    }
+    into(androidJniLibs)
+    doLast {
+        def nativeDir = androidJniLibs.get().dir('arm64-v8a').asFile
+        ['libgdx.so', 'libgdx-freetype.so'].each { library ->
+            if (!new File(nativeDir, library).isFile()) {
+                throw new GradleException("Missing required ARM64 native library: ${library}")
+            }
+        }
+    }
+}
+
 tasks.named('preBuild').configure {
     dependsOn tasks.named('packageGameAssets')
+    dependsOn tasks.named('extractAndroidNatives')
 }
 
 dependencies {
     implementation 'com.badlogicgames.gdx:gdx-backend-android:1.10.0'
-    implementation 'com.badlogicgames.gdx:gdx-platform:1.10.0:natives-arm64-v8a'
+    gdxNatives 'com.badlogicgames.gdx:gdx-platform:1.10.0:natives-arm64-v8a'
     implementation 'com.badlogicgames.gdx:gdx-freetype:1.10.0'
-    implementation 'com.badlogicgames.gdx:gdx-freetype-platform:1.10.0:natives-arm64-v8a'
+    gdxNatives 'com.badlogicgames.gdx:gdx-freetype-platform:1.10.0:natives-arm64-v8a'
     implementation files(filteredGameJar).builtBy(tasks.named('filterDesktopGameJar'))
 }
