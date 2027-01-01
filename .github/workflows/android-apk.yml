@@ -51,6 +51,7 @@ jobs:
           test -s "$GAME_DIR/game/Ages.json"
           test -s "$GAME_DIR/map/Maps.json"
           test -d "$GAME_DIR/gfx"
+          test -n "$(find "$GAME_DIR/gfx" -mindepth 1 -print -quit)"
 
       - name: Build both APK variants from the same source
         shell: bash
@@ -59,6 +60,7 @@ jobs:
           mkdir -p build-logs
           ./gradlew --no-daemon --stacktrace -Paoh3GameDir="$RUNNER_TEMP/aoh3-game" \
             :app:assembleInternalDebug :app:assembleExternalDebug \
+            :app:lintInternalDebug :app:lintExternalDebug \
             2>&1 | tee build-logs/assemble-both.log
 
       - name: Inspect both APKs and shared runtime
@@ -84,6 +86,9 @@ jobs:
                   dex = b''.join(z.read(n) for n in names if n.startswith('classes') and n.endswith('.dex'))
                   if b'Laoc/kingdoms/lukasz/jakowski/AA_Game;' not in dex:
                       sys.exit(f'{mode}: original AA_Game class missing')
+                  for required_class in (b'androidx/activity/ComponentActivity', b'androidx/activity/result/contract/ActivityResultContracts$OpenDocument', b'android/os/StatFs'):
+                      if required_class not in dex:
+                          sys.exit(f'{mode}: missing expected Android runtime class {required_class.decode()}')
                   if b'org/apache/commons/compress/archivers/tar/TarArchiveInputStream' not in dex:
                       sys.exit(f'{mode}: shared archive importer missing')
                   game_archive = 'assets/aoh3-game-data.zip' in names
@@ -93,6 +98,15 @@ jobs:
                       sys.exit('external: unexpectedly contains bundled game archive')
                   print(f'{mode}: OK, {os.path.getsize(apk)} bytes, bundled_data={game_archive}')
                   print(f'{mode}: ARM64 libraries verified')
+                  import subprocess
+                  badging = subprocess.check_output(['$ANDROID_HOME/build-tools/35.0.0/aapt', 'dump', 'badging', apk], text=True)
+                  expected_package = f"org.aoh3.android.{mode}"
+                  if f"package: name='{expected_package}'" not in badging:
+                      sys.exit(f'{mode}: unexpected application ID')
+                  manifest = subprocess.check_output(['$ANDROID_HOME/build-tools/35.0.0/aapt', 'dump', 'xmltree', apk, 'AndroidManifest.xml'], text=True)
+                  for activity in ('org.aoh3.android.LauncherActivity', 'org.aoh3.android.GameActivity'):
+                      if activity not in manifest:
+                          sys.exit(f'{mode}: manifest activity missing: {activity}')
                   if mode == 'internal':
                       with zipfile.ZipFile(z.open('assets/aoh3-game-data.zip')) as game:
                           entries = game.namelist()
