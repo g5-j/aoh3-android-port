@@ -1,11 +1,15 @@
 package org.aoh3.android;
 
-import android.Manifest;
-import android.content.pm.PackageManager;
-import android.os.Build;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
+
 import com.badlogic.gdx.Files.FileType;
 import com.badlogic.gdx.backends.android.AndroidFiles;
 import com.badlogic.gdx.backends.android.AndroidApplication;
@@ -13,89 +17,198 @@ import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 import com.badlogic.gdx.backends.android.DefaultAndroidFiles;
 import com.badlogic.gdx.files.FileHandle;
 import aoc.kingdoms.lukasz.jakowski.AA_Game;
+
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.Locale;
 
-/** Starts the supplied game's original libGDX application on Android. */
 public final class LauncherActivity extends AndroidApplication {
-    private static final int STORAGE_PERMISSION_REQUEST = 41;
+    private static final int PICK_GAME_ARCHIVE = 73;
     private File gameDataRoot;
+    private TextView status;
+    private Button chooseButton;
+    private ProgressBar progress;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (requestLegacyGameStorageAccess()) {
-            prepareGameData();
+        gameDataRoot = new File(getFilesDir(), "aoh3-game-data");
+        if (hasCompleteGameData()) {
+            startGame();
+        } else {
+            showImportScreen();
         }
     }
 
-    private void prepareGameData() {
-        TextView status = new TextView(this);
-        status.setText("Preparing game data…");
-        status.setGravity(Gravity.CENTER);
-        status.setTextSize(18);
-        setContentView(status);
-        gameDataRoot = new File(getFilesDir(), "aoh3-game-data");
-        Thread extraction = new Thread(() -> {
-            try {
-                ensureGameDataExtracted();
-                runOnUiThread(this::startGame);
-            } catch (Exception error) {
-                runOnUiThread(() -> status.setText("Game data setup failed:\n" + error));
-            }
-        }, "aoh3-game-data-extract");
-        extraction.start();
+    private boolean hasCompleteGameData() {
+        return new File(gameDataRoot, ".complete").isFile()
+            && new File(gameDataRoot, "game/Ages.json").isFile();
     }
 
-    private void ensureGameDataExtracted() throws Exception {
-        File marker = new File(gameDataRoot, ".complete");
-        File required = new File(gameDataRoot, "game/Ages.json");
-        if (marker.isFile() && required.isFile()) return;
+    private void showImportScreen() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setGravity(Gravity.CENTER);
+        layout.setPadding(32, 32, 32, 32);
+
+        TextView title = new TextView(this);
+        title.setText("Age of History 3");
+        title.setTextSize(25);
+        title.setGravity(Gravity.CENTER);
+
+        status = new TextView(this);
+        status.setText("Select the game files archive (.tar.gz) downloaded from GitHub Releases.");
+        status.setTextSize(15);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(0, 24, 0, 24);
+
+        chooseButton = new Button(this);
+        chooseButton.setText("Choose game files");
+        chooseButton.setOnClickListener(view -> openArchivePicker());
+
+        progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setIndeterminate(true);
+        progress.setVisibility(View.GONE);
+
+        layout.addView(title, new LinearLayout.LayoutParams(-1, -2));
+        layout.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        layout.addView(progress, new LinearLayout.LayoutParams(-1, 12));
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1, -2);
+        buttonParams.topMargin = 20;
+        layout.addView(chooseButton, buttonParams);
+        setContentView(layout);
+    }
+
+    private void openArchivePicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_TITLE, "aoh3-game-input.tar.gz");
+        startActivityForResult(intent, PICK_GAME_ARCHIVE);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_GAME_ARCHIVE || resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        Uri archiveUri = data.getData();
+        chooseButton.setEnabled(false);
+        progress.setVisibility(View.VISIBLE);
+        status.setText("Importing game files. Keep the app open…");
+
+        Thread importer = new Thread(() -> {
+            try {
+                extractGameArchive(archiveUri);
+                runOnUiThread(() -> {
+                    status.setText("Game files imported. Starting game…");
+                    startGame();
+                });
+            } catch (Exception error) {
+                deleteTree(gameDataRoot);
+                runOnUiThread(() -> {
+                    progress.setVisibility(View.GONE);
+                    chooseButton.setEnabled(true);
+                    status.setText("Import failed:\n" + error.getMessage()
+                        + "\n\nSelect the original aoh3-game-input.tar.gz file from GitHub Releases.");
+                });
+            }
+        }, "aoh3-game-data-import");
+        importer.start();
+    }
+
+    private void extractGameArchive(Uri archiveUri) throws Exception {
         deleteTree(gameDataRoot);
         if (!gameDataRoot.mkdirs() && !gameDataRoot.isDirectory()) {
-            throw new IllegalStateException("Cannot create " + gameDataRoot);
+            throw new IllegalStateException("Cannot create game data directory.");
         }
+
         File canonicalRoot = gameDataRoot.getCanonicalFile();
-        try (InputStream raw = new BufferedInputStream(getAssets().open("aoh3-game-data.zip"));
-             ZipInputStream zip = new ZipInputStream(raw)) {
-            ZipEntry entry;
-            byte[] buffer = new byte[64 * 1024];
-            while ((entry = zip.getNextEntry()) != null) {
-                File output = new File(gameDataRoot, entry.getName()).getCanonicalFile();
-                String rootPath = canonicalRoot.getPath() + File.separator;
-                if (!output.getPath().startsWith(rootPath) && !output.equals(canonicalRoot)) {
-                    throw new IllegalStateException("Unsafe game data path: " + entry.getName());
-                }
-                if (entry.isDirectory()) {
-                    if (!output.isDirectory() && !output.mkdirs()) {
-                        throw new IllegalStateException("Cannot create " + output);
+        boolean foundRequiredFile = false;
+        byte[] buffer = new byte[64 * 1024];
+
+        try (InputStream source = getContentResolver().openInputStream(archiveUri)) {
+            if (source == null) throw new IllegalStateException("Cannot open the selected archive.");
+            try (GzipCompressorInputStream gzip = new GzipCompressorInputStream(new BufferedInputStream(source));
+                 TarArchiveInputStream tar = new TarArchiveInputStream(gzip)) {
+                TarArchiveEntry entry;
+                while ((entry = tar.getNextTarEntry()) != null) {
+                    String name = normalizeEntryName(entry.getName());
+                    if (name.isEmpty() || isExcludedEntry(name)) continue;
+                    if (entry.isSymbolicLink() || entry.isLink()) {
+                        throw new IllegalStateException("Archive contains an unsupported link: " + name);
                     }
-                } else {
+
+                    File output = new File(canonicalRoot, name).getCanonicalFile();
+                    String rootPath = canonicalRoot.getPath() + File.separator;
+                    if (!output.getPath().startsWith(rootPath)) {
+                        throw new IllegalStateException("Unsafe path in archive: " + name);
+                    }
+
+                    if (entry.isDirectory()) {
+                        if (!output.isDirectory() && !output.mkdirs()) {
+                            throw new IllegalStateException("Cannot create directory: " + name);
+                        }
+                        continue;
+                    }
+
                     File parent = output.getParentFile();
                     if (!parent.isDirectory() && !parent.mkdirs()) {
-                        throw new IllegalStateException("Cannot create " + parent);
+                        throw new IllegalStateException("Cannot create directory: " + parent);
                     }
-                    try (BufferedOutputStream stream = new BufferedOutputStream(new FileOutputStream(output))) {
+
+                    try (BufferedOutputStream target = new BufferedOutputStream(new FileOutputStream(output))) {
                         int count;
-                        while ((count = zip.read(buffer)) != -1) stream.write(buffer, 0, count);
+                        while ((count = tar.read(buffer)) != -1) {
+                            target.write(buffer, 0, count);
+                        }
                     }
+
+                    if ("game/Ages.json".equals(name)) foundRequiredFile = true;
                 }
-                zip.closeEntry();
             }
         }
-        if (!required.isFile()) throw new IllegalStateException("Packaged game data is missing game/Ages.json");
-        if (!marker.createNewFile()) throw new IllegalStateException("Cannot mark game data extraction complete");
+
+        if (!foundRequiredFile || !new File(gameDataRoot, "game/Ages.json").isFile()) {
+            throw new IllegalStateException("The selected archive does not contain game/Ages.json. Select aoh3-game-input.tar.gz.");
+        }
+
+        File marker = new File(gameDataRoot, ".complete");
+        if (!marker.createNewFile()) {
+            throw new IllegalStateException("Cannot finish importing game data.");
+        }
+    }
+
+    private static String normalizeEntryName(String name) {
+        String normalized = name.replace('\\', '/');
+        while (normalized.startsWith("./")) normalized = normalized.substring(2);
+        while (normalized.startsWith("/")) normalized = normalized.substring(1);
+        return normalized;
+    }
+
+    private static boolean isExcludedEntry(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.equals("game.jar")
+            || lower.startsWith("jre/")
+            || lower.startsWith("_commonredist/")
+            || lower.startsWith("jre\\")
+            || lower.startsWith("_commonredist\\");
     }
 
     private static void deleteTree(File file) {
-        if (!file.exists()) return;
+        if (file == null || !file.exists()) return;
         File[] children = file.listFiles();
-        if (children != null) for (File child : children) deleteTree(child);
+        if (children != null) {
+            for (File child : children) deleteTree(child);
+        }
         file.delete();
     }
 
@@ -144,31 +257,5 @@ public final class LauncherActivity extends AndroidApplication {
         ExtractedFileHandle(File file) {
             super(file, FileType.Internal);
         }
-    }
-
-    private boolean requestLegacyGameStorageAccess() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
-        String[] permissions = {
-            Manifest.permission.READ_EXTERNAL_STORAGE,
-            Manifest.permission.WRITE_EXTERNAL_STORAGE
-        };
-        boolean missing = false;
-        for (String permission : permissions) {
-            if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-                missing = true;
-                break;
-            }
-        }
-        if (missing) {
-            requestPermissions(permissions, STORAGE_PERMISSION_REQUEST);
-            return false;
-        }
-        return true;
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == STORAGE_PERMISSION_REQUEST) prepareGameData();
     }
 }
