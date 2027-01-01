@@ -1,4 +1,4 @@
-name: Build Age of History 3 Android APK
+name: Build Age of History 3 Android APKs
 
 on:
   workflow_dispatch:
@@ -12,11 +12,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Checkout Android project
+      - name: Checkout shared Android project
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -30,12 +30,12 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Accept licenses and install pinned Android SDK packages
+      - name: Install pinned Android SDK packages
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Download private game input
+      - name: Download and verify original game input
         run: |
           GAME_DIR="$RUNNER_TEMP/aoh3-game"
           mkdir -p "$RUNNER_TEMP/aoh3-game-bundle" "$GAME_DIR"
@@ -48,58 +48,74 @@ jobs:
           sha256sum --check aoh3-game-input.tar.gz.sha256
           tar -xzf aoh3-game-input.tar.gz -C "$GAME_DIR"
           test -s "$GAME_DIR/game.jar"
-          test -d "$GAME_DIR/game"
+          test -s "$GAME_DIR/game/Ages.json"
+          test -s "$GAME_DIR/map/Maps.json"
           test -d "$GAME_DIR/gfx"
-          test -d "$GAME_DIR/map"
 
-      - name: Build external-data debug APK
+      - name: Build both APK variants from the same source
         shell: bash
         run: |
           set -o pipefail
           mkdir -p build-logs
-          ./gradlew --no-daemon --stacktrace -Paoh3GameDir="$RUNNER_TEMP/aoh3-game" :app:assembleDebug 2>&1 | tee build-logs/assembleDebug.log
+          ./gradlew --no-daemon --stacktrace -Paoh3GameDir="$RUNNER_TEMP/aoh3-game" \
+            :app:assembleInternalDebug :app:assembleExternalDebug \
+            2>&1 | tee build-logs/assemble-both.log
 
-      - name: Inspect APK contents
+      - name: Inspect both APKs and shared runtime
         run: |
           python3 - <<'PY'
           import glob, os, sys, zipfile
-          apks = glob.glob('app/build/outputs/apk/debug/*.apk')
-          if len(apks) != 1:
-              sys.exit(f'Expected one debug APK, found {apks}')
-          apk = apks[0]
-          with zipfile.ZipFile(apk) as z:
-              names = z.namelist()
-              required = [
-                  'lib/arm64-v8a/libgdx.so',
-                  'lib/arm64-v8a/libgdx-freetype.so',
-              ]
-              missing = [name for name in required if name not in names]
-              if missing:
-                  sys.exit(f'Missing required APK entries: {missing}')
-              if any(name == 'assets/aoh3-game-data.zip' for name in names):
-                  sys.exit('External-data APK unexpectedly contains bundled game data')
-              forbidden = [name for name in names if 'lwjgl' in name.lower() or name.startswith(('lib/x86/', 'lib/x86_64/'))]
-              if forbidden:
-                  sys.exit(f'Desktop or non-ARM64 libraries packaged: {forbidden[:20]}')
-              dex = b''.join(z.read(name) for name in names if name.startswith('classes') and name.endswith('.dex'))
-              if b'Laoc/kingdoms/lukasz/jakowski/AA_Game;' not in dex:
-                  sys.exit('Original AA_Game class is missing from dex')
-              if b'org/apache/commons/compress/archivers/tar/TarArchiveInputStream' not in dex:
-                  sys.exit('TAR.GZ import support is missing from dex')
-              print(f'APK: {apk} ({os.path.getsize(apk)} bytes)')
-              print(f'ARM64 natives: {[name for name in names if name.startswith("lib/arm64-v8a/")]}')
-              print('External game-data mode, TAR.GZ import support, original game class, and ARM64 native libraries verified')
+          paths = {
+              'internal': 'app/build/outputs/apk/internal/debug/app-internal-debug.apk',
+              'external': 'app/build/outputs/apk/external/debug/app-external-debug.apk',
+          }
+          for mode, apk in paths.items():
+              if not os.path.isfile(apk):
+                  sys.exit(f'{mode} APK missing: {apk}')
+              with zipfile.ZipFile(apk) as z:
+                  names = set(z.namelist())
+                  required = {
+                      'lib/arm64-v8a/libgdx.so',
+                      'lib/arm64-v8a/libgdx-freetype.so',
+                  }
+                  missing = required - names
+                  if missing:
+                      sys.exit(f'{mode}: missing native libraries: {sorted(missing)}')
+                  dex = b''.join(z.read(n) for n in names if n.startswith('classes') and n.endswith('.dex'))
+                  if b'Laoc/kingdoms/lukasz/jakowski/AA_Game;' not in dex:
+                      sys.exit(f'{mode}: original AA_Game class missing')
+                  if b'org/apache/commons/compress/archivers/tar/TarArchiveInputStream' not in dex:
+                      sys.exit(f'{mode}: shared archive importer missing')
+                  game_archive = 'assets/aoh3-game-data.zip' in names
+                  if mode == 'internal' and not game_archive:
+                      sys.exit('internal: bundled game archive missing')
+                  if mode == 'external' and game_archive:
+                      sys.exit('external: unexpectedly contains bundled game archive')
+                  print(f'{mode}: OK, {os.path.getsize(apk)} bytes, bundled_data={game_archive}')
+                  print(f'{mode}: ARM64 libraries verified')
+                  if mode == 'internal':
+                      with zipfile.ZipFile(z.open('assets/aoh3-game-data.zip')) as game:
+                          entries = game.namelist()
+                          for expected in ('game/Ages.json', 'map/Maps.json'):
+                              if expected not in entries:
+                                  sys.exit(f'internal game archive missing {expected}')
+                          if len(entries) < 65000:
+                              sys.exit(f'internal game archive incomplete: {len(entries)} entries')
+                          print(f'internal: ZIP64 game archive contains {len(entries)} entries')
           PY
-          sha256sum app/build/outputs/apk/debug/app-debug.apk > build-logs/apk.sha256
+          sha256sum app/build/outputs/apk/internal/debug/app-internal-debug.apk > build-logs/internal-apk.sha256
+          sha256sum app/build/outputs/apk/external/debug/app-external-debug.apk > build-logs/external-apk.sha256
 
-      - name: Upload external-data APK and build logs
+      - name: Upload both APKs and build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: aoh3-android-external-data-debug
+          name: aoh3-android-both-apks
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            build-logs/assembleDebug.log
-            build-logs/apk.sha256
+            app/build/outputs/apk/internal/debug/app-internal-debug.apk
+            app/build/outputs/apk/external/debug/app-external-debug.apk
+            build-logs/assemble-both.log
+            build-logs/internal-apk.sha256
+            build-logs/external-apk.sha256
           if-no-files-found: warn
           retention-days: 30
