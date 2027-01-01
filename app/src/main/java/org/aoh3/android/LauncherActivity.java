@@ -250,7 +250,7 @@ public final class LauncherActivity extends ComponentActivity {
             ImportStats stats = new ImportStats();
             try (ZipArchiveInputStream zip = new ZipArchiveInputStream(new BufferedInputStream(source))) {
                 ZipArchiveEntry entry;
-                while ((entry = zip.getNextZipEntry()) != null) {
+                while ((entry = zip.getNextEntry()) != null) {
                     writeEntry(staging, entry.getName(), entry.isDirectory(), false, entry.getSize(), zip, stats);
                 }
             }
