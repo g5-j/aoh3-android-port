@@ -6,6 +6,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: aoh3-android-apk-build
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
