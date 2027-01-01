@@ -12,6 +12,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
+import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 
@@ -37,11 +38,14 @@ public final class LauncherActivity extends ComponentActivity {
 
     private final ActivityResultLauncher<String[]> archivePicker =
         registerForActivityResult(new ActivityResultContracts.OpenDocument(), this::onArchiveSelected);
+    private final ActivityResultLauncher<Intent> alternateArchivePicker =
+        registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), this::onAlternateArchiveSelected);
 
     private File gameDataRoot;
     private TextView status;
     private Button startButton;
     private Button chooseButton;
+    private Button alternateChooseButton;
     private ProgressBar progress;
 
     @Override
@@ -117,7 +121,7 @@ public final class LauncherActivity extends ComponentActivity {
         status = new TextView(this);
         status.setText(hasCompleteGameData()
             ? "Game files are installed. Start the game or replace the files."
-            : "Select aoh3-game-input.tar.gz downloaded from GitHub Releases.");
+            : "Select aoh3-game-input.tar.gz using the system picker or another file manager.");
         status.setTextSize(15);
         status.setGravity(Gravity.CENTER);
         status.setPadding(0, 24, 0, 24);
@@ -128,19 +132,12 @@ public final class LauncherActivity extends ComponentActivity {
         startButton.setOnClickListener(view -> startGame());
 
         chooseButton = new Button(this);
-        chooseButton.setText(hasCompleteGameData() ? "Replace game files" : "Choose game files");
-        chooseButton.setOnClickListener(view -> archivePicker.launch(new String[]{
-            "application/gzip",
-            "application/x-gzip",
-            "application/x-compressed-tar",
-            "application/x-tar",
-            "application/x-gtar",
-            "application/x-tgz",
-            "application/x-gtar-compressed",
-            "application/zip",
-            "application/x-zip-compressed",
-            "application/octet-stream"
-        }));
+        chooseButton.setText("Choose with system file picker");
+        chooseButton.setOnClickListener(view -> archivePicker.launch(new String[]{"*/*"}));
+
+        alternateChooseButton = new Button(this);
+        alternateChooseButton.setText("Choose with another file manager");
+        alternateChooseButton.setOnClickListener(view -> launchAlternateFilePicker());
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setIndeterminate(true);
@@ -155,6 +152,9 @@ public final class LauncherActivity extends ComponentActivity {
         LinearLayout.LayoutParams chooseParams = new LinearLayout.LayoutParams(-1, -2);
         chooseParams.topMargin = 12;
         layout.addView(chooseButton, chooseParams);
+        LinearLayout.LayoutParams alternateParams = new LinearLayout.LayoutParams(-1, -2);
+        alternateParams.topMargin = 8;
+        layout.addView(alternateChooseButton, alternateParams);
         setContentView(layout);
     }
 
@@ -201,10 +201,34 @@ public final class LauncherActivity extends ComponentActivity {
         setContentView(layout);
     }
 
+    private void launchAlternateFilePicker() {
+        Intent getContent = new Intent(Intent.ACTION_GET_CONTENT);
+        getContent.setType("*/*");
+        getContent.addCategory(Intent.CATEGORY_OPENABLE);
+        getContent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Intent chooser = Intent.createChooser(getContent, "Choose game archive");
+        try {
+            alternateArchivePicker.launch(chooser);
+        } catch (RuntimeException error) {
+            status.setText("No compatible file manager is available: " + safeMessage(error));
+        }
+    }
+
+    private void onAlternateArchiveSelected(ActivityResult result) {
+        if (result.getResultCode() != RESULT_OK || result.getData() == null) return;
+        Uri selected = result.getData().getData();
+        if (selected == null && result.getData().getClipData() != null
+                && result.getData().getClipData().getItemCount() > 0) {
+            selected = result.getData().getClipData().getItemAt(0).getUri();
+        }
+        onArchiveSelected(selected);
+    }
+
     private void onArchiveSelected(Uri archiveUri) {
         if (archiveUri == null) return;
 
         chooseButton.setEnabled(false);
+        alternateChooseButton.setEnabled(false);
         startButton.setEnabled(false);
         progress.setVisibility(View.VISIBLE);
         status.setText("Importing game files. Keep the app open…");
@@ -217,13 +241,15 @@ public final class LauncherActivity extends ComponentActivity {
                     status.setText("Game files imported successfully.");
                     progress.setVisibility(View.GONE);
                     chooseButton.setEnabled(true);
+                    alternateChooseButton.setEnabled(true);
                     startButton.setEnabled(true);
-                    chooseButton.setText("Replace game files");
+                    chooseButton.setText("Choose with system file picker");
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
                     progress.setVisibility(View.GONE);
                     chooseButton.setEnabled(true);
+                    alternateChooseButton.setEnabled(true);
                     startButton.setEnabled(hasCompleteGameData());
                     status.setText("Import failed:\n" + safeMessage(error));
                 });
