@@ -48,6 +48,17 @@ public final class LauncherActivity extends ComponentActivity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         gameDataRoot = new File(getFilesDir(), "aoh3-game-data");
+        try {
+            recoverInterruptedImport();
+        } catch (IOException error) {
+            if ("internal".equals(BuildConfig.GAME_DATA_MODE)) {
+                showFatalImportError(error);
+            } else {
+                showExternalDataScreen();
+                status.setText("Could not recover previous game files:\n" + safeMessage(error));
+            }
+            return;
+        }
 
         if ("internal".equals(BuildConfig.GAME_DATA_MODE)) {
             if (hasCompleteGameData()) {
@@ -250,7 +261,15 @@ public final class LauncherActivity extends ComponentActivity {
         }
     }
 
+    private void recoverInterruptedImport() throws IOException {
+        File backup = new File(getFilesDir(), "aoh3-game-data.previous");
+        if (!gameDataRoot.exists() && backup.exists() && !backup.renameTo(gameDataRoot)) {
+            throw new IOException("The previous game-data backup could not be restored: " + backup.getAbsolutePath());
+        }
+    }
+
     private File prepareStagingDirectory() throws IOException {
+        recoverInterruptedImport();
         File staging = new File(getFilesDir(), "aoh3-game-data.importing");
         if (!deleteTree(staging)) throw new IOException("Cannot clear the previous temporary import.");
         ensureMinimumFreeSpace(getFilesDir());
