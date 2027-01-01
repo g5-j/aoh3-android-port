@@ -74,10 +74,15 @@ public final class LauncherActivity extends ComponentActivity {
         try {
             byte[] markerBytes = new byte[COMPLETE_MARKER.length()];
             try (InputStream input = new BufferedInputStream(new java.io.FileInputStream(marker))) {
-                int count = input.read(markerBytes);
+                int offset = 0;
+                while (offset < markerBytes.length) {
+                    int count = input.read(markerBytes, offset, markerBytes.length - offset);
+                    if (count < 0) return false;
+                    offset += count;
+                }
+                if (input.read() != -1) return false;
                 String[] graphicsEntries = graphics.list();
-                return count == markerBytes.length
-                    && COMPLETE_MARKER.equals(new String(markerBytes, StandardCharsets.UTF_8))
+                return COMPLETE_MARKER.equals(new String(markerBytes, StandardCharsets.UTF_8))
                     && graphicsEntries != null
                     && graphicsEntries.length > 0;
             }
@@ -296,7 +301,6 @@ public final class LauncherActivity extends ComponentActivity {
                 }
                 target.write(buffer, 0, count);
                 entryBytes += count;
-                stats.totalBytesWritten += count;
                 stats.bytesUntilSpaceCheck -= count;
             }
         }
@@ -429,7 +433,6 @@ public final class LauncherActivity extends ComponentActivity {
     }
 
     private static final class ImportStats {
-        long totalBytesWritten;
         long bytesUntilSpaceCheck = SPACE_CHECK_INTERVAL_BYTES;
     }
 }
