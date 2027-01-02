@@ -47,6 +47,7 @@ public final class LauncherActivity extends ComponentActivity {
     private Button chooseButton;
     private Button alternateChooseButton;
     private ProgressBar progress;
+    private boolean gameLaunchPending;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -71,6 +72,15 @@ public final class LauncherActivity extends ComponentActivity {
                 importBundledGameData();
             }
         } else {
+            showExternalDataScreen();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (gameLaunchPending) {
+            gameLaunchPending = false;
             showExternalDataScreen();
         }
     }
@@ -471,11 +481,14 @@ public final class LauncherActivity extends ComponentActivity {
         }
 
         try {
+            gameLaunchPending = true;
+            if (startButton != null) startButton.setEnabled(false);
             startActivity(new Intent(this, GameActivity.class));
-            finish();
         } catch (RuntimeException error) {
+            gameLaunchPending = false;
             if (status != null) {
                 status.setText("Could not start the game:\n" + safeMessage(error));
+                if (startButton != null) startButton.setEnabled(true);
             } else {
                 showFatalImportError(new IOException("Could not start the game: " + safeMessage(error), error));
             }

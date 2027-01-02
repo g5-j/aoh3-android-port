@@ -1,6 +1,12 @@
 package org.aoh3.android;
 
+import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.View;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import com.badlogic.gdx.Files.FileType;
 import com.badlogic.gdx.backends.android.AndroidApplication;
@@ -21,6 +27,7 @@ import aoc.kingdoms.lukasz.jakowski.AA_Game;
 public final class GameActivity extends AndroidApplication {
     private static final String COMPLETE_MARKER = "AOH3_ANDROID_DATA_V2";
     private File gameDataRoot;
+    private OnBackInvokedCallback backCallback;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -38,6 +45,46 @@ public final class GameActivity extends AndroidApplication {
         config.useImmersiveMode = true;
         config.numSamples = 0;
         initialize(new AA_Game(), config);
+        registerBackHandler();
+    }
+
+    private void registerBackHandler() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            backCallback = this::dispatchEscapeKey;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_OVERLAY, backCallback);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        dispatchEscapeKey();
+    }
+
+    private void dispatchEscapeKey() {
+        if (graphics == null) return;
+        View gameView = graphics.getView();
+        if (gameView == null) return;
+
+        gameView.post(() -> {
+            if (isFinishing() || graphics == null) return;
+            long downTime = SystemClock.uptimeMillis();
+            long eventTime = SystemClock.uptimeMillis();
+            gameView.dispatchKeyEvent(new KeyEvent(
+                    downTime, eventTime, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE, 0));
+            gameView.dispatchKeyEvent(new KeyEvent(
+                    downTime, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE, 0));
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+            backCallback = null;
+        }
+        super.onDestroy();
     }
 
     private boolean hasCompleteGameData() {
